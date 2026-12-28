@@ -12,14 +12,32 @@ function firmsDefault(){
     F("finotive","Finotive",6,3,"day",1.5,5,0,30,"","Payout: %0,5 (250$) – 5 gün · SL 1 dk içinde"),
     F("cft","CFT",10,4,"day",2,5,0,0,"",""),
     F("the5ers","The5ers",10,3,"day",2,5,0,0,"",""),
-    F("ftm","FTM",0,0,"day",0,5,0,0,"","")
+    F("ftm","FTM",0,0,"day",0,5,0,0,"",""),
+    ...firmsNew()
   ];
+}
+/* Aralık 2026'da eklenen instant firmalar (kurallar resmî sitelerden, 28.12.2026) */
+function firmsNew(){
+  const F=(id,name,total,daily,base,flt,news,target,cons,minTrade,note)=>({id,name,total,daily,base,flt,news,target,cons,minTrade,note});
+  return [
+    F("fxify","FXIFY Instant",8,8,"day",0,5,0,0,"","Toplam %8 trailing, ilk çekim veya +%8'de kilit · Günlük %8 (blog 'yok' diyor, çelişkili) · Cuma 15:45 EST kapat · EA/kopya yasak · Çekim 14 günde, %80 · Lite: günlük %3, toplam %4, tutarlılık %20"),
+    F("holaprime","Hola Prime Direct",7,3,"day",2,5,0,20,"","Toplam %7 gün sonu trailing, ilk çekim veya +%7'de kilit · İşlem fikri başına %2, SL zorunlu · Cuma 15:45 EST kapat · Çekim 14 günde, %80, %2,5 ücret · Direct Fly: günlük yok, toplam %4, %70"),
+    F("cti","City Traders Imperium",6,0,"init",0,0,0,0,"","Toplam %6 statik (bakiye) · Günlük limit yok · Firma işlem başı riski %1'e indirebilir (T&C 9.6e) · Instant yarı boyutla başlar, %10'da tam boyut · Haber kuralı sayfada yok"),
+    F("lark","Lark Funding Instant",8,5,"day",0,0,0,0,"","Toplam %8 trailing, ilk çekim veya +%8'de kilit · Günlük %5 equity · Hepsi-ya-hiç işlem yasak · İlk çekim istendiğinde, sonra 30 günde, %90")
+  ];
+}
+const FIRMS_VER=2;
+function addNewFirms(st){
+  if((st.firmsVer||0)>=FIRMS_VER)return;
+  const have=new Set((st.firms||[]).map(f=>f.id));
+  st.firms=(st.firms||[]).concat(firmsNew().filter(f=>!have.has(f.id)));
+  st.firmsVer=FIRMS_VER;
 }
 const uidGen=()=>Math.random().toString(36).slice(2,9);
 function demo(){
   const A=(name,firm,size,floor,balance,dayStart,bestDay)=>({id:uidGen(),name,firm,size,floor,balance,dayStart,bestDay,active:true});
   return {
-    v:2,updatedAt:0,demo:true,
+    v:2,updatedAt:0,demo:true,firmsVer:FIRMS_VER,
     settings:{allowSameFirm:false,minAmt:100,sort:"safe"},
     firms:firmsDefault(),
     accounts:[
@@ -35,7 +53,7 @@ function demo(){
     history:[]
   };
 }
-function blank(){return {v:2,updatedAt:Date.now(),demo:false,settings:{allowSameFirm:false,minAmt:100,sort:"safe"},firms:firmsDefault(),accounts:[],history:[]};}
+function blank(){return {v:2,updatedAt:Date.now(),demo:false,firmsVer:FIRMS_VER,settings:{allowSameFirm:false,minAmt:100,sort:"safe"},firms:firmsDefault(),accounts:[],history:[]};}
 
 let S=demo();
 let editing=new Set(),askFirm=null,askHist=null;
@@ -270,7 +288,7 @@ function exportXlsx(){
     o["Kalan max kayıp"]=Math.round(r.maxRoom);o["Kalan günlük kayıp"]=r.dailyRoom===Infinity?"":Math.round(r.dailyRoom);o["Güvenli hedge tutarı"]=Math.round(r.safe);o["Durum"]=r.label;return o;});
   const firms=S.firms.map(f=>{const o={};FIRM_COLS.forEach(([h,k])=>o[h]=k==="base"?(f.base==="init"?"Başlangıç":"Gün başı"):f[k]);return o;});
   const hist=[];S.history.forEach(d=>d.rows.forEach(r=>hist.push({"Tarih":d.date,"Hesap":r.n,"Bakiye":r.b,"Gün K/Z":Math.round(r.p*100)/100})));
-  const set=[{"Ayar":"Aynı firmayı eşleştir","Değer":S.settings.allowSameFirm?"Evet":"Hayır"},{"Ayar":"Min işlem tutarı","Değer":S.settings.minAmt},{"Ayar":"Sıralama","Değer":S.settings.sort}];
+  const set=[{"Ayar":"Aynı firmayı eşleştir","Değer":S.settings.allowSameFirm?"Evet":"Hayır"},{"Ayar":"Min işlem tutarı","Değer":S.settings.minAmt},{"Ayar":"Sıralama","Değer":S.settings.sort},{"Ayar":"Firma listesi sürümü","Değer":S.firmsVer||0}];
   const wb=XLSX.utils.book_new();
   const add=(rows,name,head)=>{const ws=XLSX.utils.json_to_sheet(rows,{header:head});ws["!cols"]=(head||Object.keys(rows[0]||{})).map(h=>({wch:Math.max(10,String(h).length+2)}));XLSX.utils.book_append_sheet(wb,ws,name);};
   add(acc,"Hesaplar",ACC_COLS.map(c=>c[0]).concat(["Kalan max kayıp","Kalan günlük kayıp","Güvenli hedge tutarı","Durum"]));
@@ -296,7 +314,8 @@ function importXlsx(file){
       const st=sh("Ayarlar")||[];const gv=k=>{const r=st.find(x=>x["Ayar"]===k);return r?r["Değer"]:undefined;};
       S={v:2,demo:false,updatedAt:Date.now(),lastExport:S.lastExport,
         settings:{allowSameFirm:/^evet/i.test(String(gv("Aynı firmayı eşleştir")||"")),minAmt:gv("Min işlem tutarı")!==undefined?num(gv("Min işlem tutarı")):100,sort:["safe","pair","manual"].includes(gv("Sıralama"))?gv("Sıralama"):"safe"},
-        firms,accounts,history:[...hm].map(([date,rows])=>({date,rows}))};
+        firms,accounts,history:[...hm].map(([date,rows])=>({date,rows})),firmsVer:num(gv("Firma listesi sürümü"))};
+      addNewFirms(S);
       editing.clear();changed();$("sync").textContent=accounts.length+" hesap Excel'den yüklendi";
     }catch(e){$("sync").textContent="Excel okunamadı: "+(e.message||e);}
   };
@@ -304,7 +323,7 @@ function importXlsx(file){
 }
 $("btnXOut").onclick=exportXlsx;
 $("xFile").onchange=e=>{const f=e.target.files[0];if(f)importXlsx(f);e.target.value="";};
-function init(){const l=lsGet();if(l)S=l;render();sessUI();$("sync").textContent=l?"Bu tarayıcıda kayıtlı":"Demo verisi";}
+function init(){const l=lsGet();if(l){S=l;if((S.firmsVer||0)<FIRMS_VER){addNewFirms(S);lsSet();}}render();sessUI();$("sync").textContent=l?"Bu tarayıcıda kayıtlı":"Demo verisi";}
 function tick(){$("kClock").textContent=new Date().toLocaleTimeString("tr-TR",{timeZone:"Europe/Istanbul",hour:"2-digit",minute:"2-digit",second:"2-digit"});}
 setInterval(tick,1000);
 tick();init();
